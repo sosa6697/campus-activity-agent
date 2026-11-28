@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "weixin-reader": {
+      "command": "python",
+      "args": ["-m", "wxfetch.mcp_server"],
+      "tool": "fetch_wechat_article"
+    }
+  }
+}

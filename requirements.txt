@@ -1,0 +1,6 @@
+requests>=2.31
+mcp>=1.9
+fastapi>=0.110
+uvicorn>=0.27
+# 免 Key 的微信公众号读取 MCP（工具 fetch_wechat_article）
+git+https://github.com/mrlong0129/wechat-article-fetcher.git
