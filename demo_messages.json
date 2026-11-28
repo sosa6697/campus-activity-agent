@@ -1,0 +1,14 @@
+[
+  {
+    "name": "单问卷消息",
+    "message": "积分类型：文体积分✅ 数量：1\n推荐等级：⭐️⭐️\n活动人数：150\n原文推文链接：👉https://example.com/article/demo-message-1\n原文报名问卷：https://example.com/form/demo-message-1\n开始时间：-"
+  },
+  {
+    "name": "多问卷消息",
+    "message": "积分类型：志愿服务✅ 数量：0.5\n推荐等级：⭐️⭐️⭐️\n活动人数：80\n原文推文链接：👉https://example.com/article/demo-message-2\n原文报名问卷：https://example.com/form/demo-message-2a https://wj.qq.com/s2/demo-message-2b\nhttps://jsj.top/f/demo-message-2c\n开始时间：-"
+  },
+  {
+    "name": "重复消息（用于演示查重）",
+    "message": "积分类型：文体积分✅ 数量：1\n推荐等级：⭐️⭐️\n活动人数：150\n原文推文链接：👉https://example.com/article/demo-message-1\n原文报名问卷：https://example.com/form/demo-message-1\n开始时间：-"
+  }
+]
