@@ -244,6 +244,10 @@ def analyze_activity_detail(item_id: str, authorization: Optional[str] = Header(
         raise HTTPException(status_code=404, detail="活动不存在")
     cached = details.clean_detail_text(details.get_analysis(DB_PATH, user["id"], item_id) or "")
 
+    # 正文缺失时按真实链接现抓，保证 AI 读到的是原文而非占位文字
+    if not cached:
+        item = details.ensure_article_text(item, DB_PATH, Settings.from_env())
+
     def generate():
         if cached:
             yield cached
@@ -272,6 +276,7 @@ def ask_activity(item_id: str, payload: AskRequest,
     if not item:
         raise HTTPException(status_code=404, detail="活动不存在")
     analysis = details.get_analysis(DB_PATH, user["id"], item_id) or ""
+    item = details.ensure_article_text(item, DB_PATH, Settings.from_env())
     answer = details.ask_activity(
         item, payload.question, payload.history, Settings.from_env(), analysis
     )
@@ -498,3 +503,7 @@ def analyze(payload: AnalyzeRequest) -> dict:
         response["fields"] = result.message.as_dict()
         response["analysis"] = result.analysis.as_dict()
     return response
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("api:app", host="127.0.0.1", port=8000)

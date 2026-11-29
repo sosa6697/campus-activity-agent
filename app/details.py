@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, Iterator, List, Optional
 
 import requests
 
 from .config import Settings
 from .db import connect
+from .fetchers import fetch_http
 
 _NOISE = ("旨在", "育人", "思政", "精神风貌", "时代意识", "家国情怀", "丰富校园",
           "风清气朗", "长按识别", "左右滑动", "点击蓝字", "关注我们")
@@ -126,7 +128,92 @@ def clean_detail_text(text: str) -> str:
     """去掉代码围栏与占位空话，避免输出原文没有的内容。"""
     text = re.sub(r"^```[a-zA-Z]*|```$", "", (text or "").strip(), flags=re.I).strip()
     text = _PLACEHOLDER_RE.sub("", text)
+    # 去掉「见原文推文 / 见原文」这类占位短句，绝不把占位当答案输出
+    text = re.sub(r"^\s*见原文(?:推文|链接)?\s*[:：]?\s*$", "", text, flags=re.MULTILINE)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+_PLACEHOLDER_TEXT = ("见原文", "见推文", "见链接")
+
+
+def _has_real_text(value: str) -> bool:
+    """正文是否是可用的原文，而不是模板占位。"""
+    text = (value or "").strip()
+    if len(text) < 40:
+        return False
+    return not all(any(p in line for p in _PLACEHOLDER_TEXT) for line in text.splitlines() if line.strip())
+
+
+def ensure_article_text(item: Dict[str, Any], db_path: str,
+                        settings: Optional[Settings] = None) -> Dict[str, Any]:
+    """正文缺失时，按真实链接现抓推文和报名页，回写数据库并返回最新 item。
+
+    只在正文为空/占位时才抓；并发抓取、短超时；抓不到的字段留空，
+    绝不拼装占位文字，避免 AI 把占位当原文输出。
+    """
+    settings = settings or Settings.from_env()
+    links = item.get("links") or {}
+    article_url = links.get("原文链接") or ""
+    form_urls = links.get("报名问卷列表") or []
+    if isinstance(form_urls, str):
+        form_urls = [form_urls]
+    form_urls = [u for u in form_urls if u]
+
+    need_article = not _has_real_text(item.get("article_text") or "") and bool(article_url)
+    need_form = not _has_real_text(item.get("form_text") or "") and bool(form_urls)
+    if not need_article and not need_form:
+        return item
+
+    timeout = max(4, min(settings.timeout, 8))  # 现抓要快，上限 8 秒
+
+    def fetch_article():
+        if not need_article:
+            return None
+        return fetch_http(article_url, timeout=timeout, is_wechat=True)
+
+    def fetch_forms():
+        if not need_form:
+            return None
+        results = []
+        with ThreadPoolExecutor(max_workers=min(4, len(form_urls))) as pool:
+            futures = [pool.submit(fetch_http, u, timeout, False) for u in form_urls]
+            for future in futures:
+                try:
+                    results.append(future.result())
+                except Exception:
+                    pass
+        return results
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        article_future = pool.submit(fetch_article)
+        forms_future = pool.submit(fetch_forms)
+        article = article_future.result()
+        form_articles = forms_future.result()
+
+    updates: Dict[str, str] = {}
+    if article and article.ok and article.text.strip():
+        updates["article_text"] = article.text.strip()
+    if form_articles:
+        parts = [a.text.strip() for a in form_articles if a and a.ok and a.text.strip()]
+        if parts:
+            updates["form_text"] = "\n\n".join(parts)
+
+    if updates:
+        try:
+            conn = connect(db_path)
+            try:
+                sets = ", ".join(f"{k} = ?" for k in updates)
+                conn.execute(
+                    f"UPDATE activities SET {sets} WHERE id = ?",
+                    (*updates.values(), item.get("id")),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        except Exception:
+            pass  # 回写失败不影响本次回答
+        item = {**item, **updates}
+    return item
 
 
 def _detail_payload(item: Dict[str, Any], settings: Settings) -> Dict[str, Any]:
